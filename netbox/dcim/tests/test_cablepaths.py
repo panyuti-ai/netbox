@@ -4099,6 +4099,39 @@ class LegacyCablePathTestCase(BaseCablePathTestCase):
         self.assertPathExists((interface2, cable2, rearport1), is_complete=False)
         self.assertEqual(CablePath.objects.count(), 2)
 
+    def test_326_trace_wireless_link_from_freshly_loaded_interfaces(self):
+        """
+        [IF1] --WL1-- [IF2], retraced from Interfaces loaded fresh from the database
+        """
+        interface1 = Interface.objects.create(device=self.device, name='Interface 1', type='ieee802.11ac')
+        interface2 = Interface.objects.create(device=self.device, name='Interface 2', type='ieee802.11ac')
+        wirelesslink1 = WirelessLink(interface_a=interface1, interface_b=interface2, ssid='Link 1')
+        wirelesslink1.save()
+        CablePath.objects.all().delete()
+
+        # Each origin reaches the link through its own query, so the link's interface_a is not the origin instance
+        for interface in (interface1, interface2):
+            create_cablepaths([Interface.objects.get(pk=interface.pk)])
+
+        self.assertCurrentPathExists((interface1, wirelesslink1, interface2), is_complete=True, is_active=True)
+        self.assertCurrentPathExists((interface2, wirelesslink1, interface1), is_complete=True, is_active=True)
+        self.assertEqual(CablePath.objects.count(), 2)
+
+    def test_327_trace_paths_command_retraces_wireless_link(self):
+        """
+        [IF1] --WL1-- [IF2], with all paths rebuilt by the trace_paths management command
+        """
+        interface1 = Interface.objects.create(device=self.device, name='Interface 1', type='ieee802.11ac')
+        interface2 = Interface.objects.create(device=self.device, name='Interface 2', type='ieee802.11ac')
+        wirelesslink1 = WirelessLink(interface_a=interface1, interface_b=interface2, ssid='Link 1')
+        wirelesslink1.save()
+
+        call_command('trace_paths', force=True, no_input=True, stdout=StringIO())
+
+        self.assertCurrentPathExists((interface1, wirelesslink1, interface2), is_complete=True, is_active=True)
+        self.assertCurrentPathExists((interface2, wirelesslink1, interface1), is_complete=True, is_active=True)
+        self.assertEqual(CablePath.objects.count(), 2)
+
     def test_401_exclude_midspan_devices(self):
         """
         [IF1] --C1-- [FP1][Test Device][RP1] --C2-- [RP2][Test Device][FP2] --C3-- [IF2]
